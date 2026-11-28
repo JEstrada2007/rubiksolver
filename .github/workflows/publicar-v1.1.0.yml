@@ -1,0 +1,39 @@
+name: Publicar RubikSolver v1.1.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publicar-v1.1.0.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: release-rubik-v1.1.0
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Descargar artefacto de la compilacion exitosa
+        uses: actions/download-artifact@v4
+        with:
+          name: RubikSolver-v1.1.0-debug
+          run-id: '46185242777'
+          github-token: ${{ github.token }}
+          path: dist
+      - name: Verificar y publicar APK original
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          test -s RubikSolver-v1.1.0-debug.apk
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            echo 'La release ya existe; no se sobreescribe.'
+            exit 1
+          fi
+          gh release create v1.1.0 RubikSolver-v1.1.0-debug.apk SHA256SUMS.txt --target c44dc1307637c8d2da62c7329bc48bf49c696b52 --title 'RubikSolver v1.1.0 — Quality of Life' --notes 'APK Android 8.0+ con firma de desarrollo. Motor D6B-32 intacto, funcionamiento offline, sin actualizador automático. Incluye mejoras de editor, persistencia, navegación, reproductor e historial. Compilación y pruebas automatizadas superadas. Pruebas en dispositivo pendientes. Una firma distinta puede requerir desinstalar una versión previa; exporta tus datos antes.'
