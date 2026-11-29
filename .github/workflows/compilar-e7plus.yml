@@ -1,0 +1,67 @@
+name: Compilar RubikSolver E7+
+on:
+  push:
+    paths:
+      - rubik-android-e7plus-source.zip
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rubik-e7plus-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extraer y verificar fuentes
+        run: |
+          unzip -q rubik-android-e7plus-source.zip -d source
+          cd source
+          sha256sum -c SHA256SUMS.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Instalar SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Pruebas de regresión, Android y lint
+        working-directory: source
+        run: gradle --no-daemon --stacktrace :engine:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Verificar APK
+        working-directory: source
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p ../dist
+          "$TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee ../dist/firma.txt
+          "$TOOLS/aapt" dump badging "$APK" | tee ../dist/metadata.txt
+          "$TOOLS/aapt" dump permissions "$APK" | tee ../dist/permisos.txt
+          grep -F "name='com.puremathematica.rubiksolver'" ../dist/metadata.txt
+          grep -F "versionName='1.2.0'" ../dist/metadata.txt
+          grep -F "sdkVersion:'26'" ../dist/metadata.txt
+          grep -F "targetSdkVersion:'35'" ../dist/metadata.txt
+          if grep -q 'android.permission.INTERNET' ../dist/permisos.txt; then exit 1; fi
+          cp "$APK" ../dist/RubikSolver-v1.2.0-debug.apk
+          cd ../dist
+          sha256sum RubikSolver-v1.2.0-debug.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RubikSolver-v1.2.0-E7plus
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RubikSolver-E7plus-informes
+          path: |
+            source/**/build/reports/**
+            source/**/build/test-results/**
+          if-no-files-found: warn
