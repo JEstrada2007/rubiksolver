@@ -1,0 +1,39 @@
+name: Publicar RubikSolver v1.2.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publicar-v1.2.0.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: release-rubik-v1.2.0
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Descargar APK verificado
+        uses: actions/download-artifact@v4
+        with:
+          name: RubikSolver-v1.2.0-E7plus
+          run-id: '46215029553'
+          github-token: ${{ github.token }}
+          path: dist
+      - name: Verificar integridad y publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          test -s RubikSolver-v1.2.0-debug.apk
+          if gh release view v1.2.0 >/dev/null 2>&1; then
+            echo 'La release ya existe; no se sobreescribe.'
+            exit 1
+          fi
+          gh release create v1.2.0 RubikSolver-v1.2.0-debug.apk SHA256SUMS.txt --target 8fb6c693b6938fe29dafb44127fdb5b1e564871f --title 'RubikSolver v1.2.0 — E7+' --notes 'Nuevo motor E7+ en Kotlin: orientación conjunta, catálogo D11 y búsqueda de haz compartido de 32 con hasta 16 prefijos. Conserva la interfaz, historial y funcionamiento offline. Android 8.0 o superior. Las 81 soluciones de regresión, incluido Superflip, coinciden con Python. Compilación, pruebas unitarias, lint y verificación de firma superadas. APK con firma de desarrollo; las pruebas en dispositivo físico siguen pendientes. Si la firma difiere de la instalación anterior, exporta tus datos antes de desinstalarla. E7+ no garantiza optimalidad global.'
