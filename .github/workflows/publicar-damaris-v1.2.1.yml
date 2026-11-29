@@ -1,0 +1,115 @@
+name: Compilar y publicar D.A.M.A.R.I.S. v1.2.1
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/publicar-damaris-v1.2.1.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: damaris-v1.2.1-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extraer y verificar fuentes
+        run: |
+          unzip -q rubik-android-e7plus-source.zip -d source
+          cd source
+          sha256sum -c SHA256SUMS.txt
+      - name: Aplicar nombre y versión
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(path, old, new):
+              p = Path(path)
+              s = p.read_text(encoding='utf-8')
+              assert s.count(old) == 1, (path, old)
+              p.write_text(s.replace(old, new), encoding='utf-8')
+          replace('app/src/main/AndroidManifest.xml', 'android:label="RubikSolver"', 'android:label="D.A.M.A.R.I.S."')
+          ui = 'app/src/main/java/com/puremathematica/rubiksolver/RubikUI.kt'
+          replace(ui, 'Text("RubikSolver",', 'Text("D.A.M.A.R.I.S.",')
+          replace(ui, 'RubikSolver v1.2.0', 'D.A.M.A.R.I.S. v1.2.1')
+          replace('app/build.gradle.kts', 'versionCode = 3; versionName = "1.2.0"', 'versionCode = 4; versionName = "1.2.1"')
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Instalar SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Pruebas de regresión, Android y lint
+        working-directory: source
+        run: gradle --no-daemon --stacktrace :engine:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Verificar APK
+        working-directory: source
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p ../dist
+          "$TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee ../dist/firma.txt
+          "$TOOLS/aapt" dump badging "$APK" | tee ../dist/metadata.txt
+          "$TOOLS/aapt" dump permissions "$APK" | tee ../dist/permisos.txt
+          grep -F "name='com.puremathematica.rubiksolver'" ../dist/metadata.txt
+          grep -F "versionName='1.2.1'" ../dist/metadata.txt
+          grep -F "versionCode='4'" ../dist/metadata.txt
+          grep -F "application-label:'D.A.M.A.R.I.S.'" ../dist/metadata.txt
+          grep -F "sdkVersion:'26'" ../dist/metadata.txt
+          grep -F "targetSdkVersion:'35'" ../dist/metadata.txt
+          if grep -q 'android.permission.INTERNET' ../dist/permisos.txt; then exit 1; fi
+          cp "$APK" ../dist/DAMARIS-v1.2.1-debug.apk
+          cd ../dist
+          sha256sum DAMARIS-v1.2.1-debug.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DAMARIS-v1.2.1
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DAMARIS-v1.2.1-informes
+          path: |
+            source/**/build/reports/**
+            source/**/build/test-results/**
+          if-no-files-found: warn
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DAMARIS-v1.2.1
+          path: dist
+      - name: Publicar release verificada
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          if gh release view v1.2.1 >/dev/null 2>&1; then
+            echo 'La release ya existe; no se sobreescribe.'
+            exit 1
+          fi
+          gh release create v1.2.1 DAMARIS-v1.2.1-debug.apk SHA256SUMS.txt --target "$TARGET" --title 'D.A.M.A.R.I.S. v1.2.1 — E7+' --notes 'Nuevo nombre visible: D.A.M.A.R.I.S. Motor E7+ sin cambios. Conserva el identificador del paquete, el formato de datos y el funcionamiento offline. Android 8.0 o superior. APK con firma de desarrollo: si Android detecta una firma distinta de la anterior, exporta tus datos antes de desinstalar. Pruebas en dispositivo físico pendientes.'
