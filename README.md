@@ -1,1 +1,1 @@
-# rubiksolver
+# DAMARIS
